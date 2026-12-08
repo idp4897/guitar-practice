@@ -23,15 +23,19 @@ src/
 │   ├── songs/song.actions.ts
 │   ├── collections/collection.actions.ts
 │   ├── pomodoro/pomodoro.actions.ts
-│   └── tabs/tab.actions.ts
+│   ├── tabs/tab.actions.ts
+│   └── transcriptions/transcription.actions.ts
 ├── components/                 Client Components ("use client")
 ├── domain/
 │   ├── music/                  Pure music logic — theory, tuning, chordpro, types
 │   ├── pomodoro/               Pure program/timeline logic
 │   ├── tab/                    Pure tablature grid, cursor, and text rendering
+│   ├── transcription/          Pure note-transcription formatting + playback schedule
 │   └── songs/ + collections/   Pure filter functions
-├── hooks/                      useSongPlayer, useMetronome, useTapSync, usePomodoroRunner, useYouTubePlayer
-└── lib/                        song-store.ts, collection-store.ts, pomodoro-store.ts, tab-store.ts, youtube.ts
+├── hooks/                      useSongPlayer, useMetronome, useTapSync, usePomodoroRunner, useYouTubePlayer,
+│                               usePianoSynth, usePianoKeyboard, useTranscriptionDraft
+└── lib/                        song-store.ts, collection-store.ts, pomodoro-store.ts, tab-store.ts,
+                                transcription-store.ts, youtube.ts
 ```
 
 ## Data Storage
@@ -39,7 +43,7 @@ src/
 **Turso / libSQL — no Prisma.** The client lives in `src/lib/db.ts` and is driven by
 `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` (see `.env.local`).
 
-Tables: `songs`, `collections`, `collection_songs`, `pomodoro_programs`, `tabs`.
+Tables: `songs`, `collections`, `collection_songs`, `pomodoro_programs`, `tabs`, `transcriptions`.
 
 Schema is created lazily by `ensureDb()` on first query — every store method awaits it.
 To add a column to an existing table, append a `tryAlter('ALTER TABLE … ADD COLUMN …')`
@@ -47,7 +51,7 @@ call at the end of `initSchema()`; it swallows the "column already exists" error
 safe to re-run. New tables go in the `executeMultiple` block as `CREATE TABLE IF NOT EXISTS`.
 
 Access data through the stores in `src/lib/` (`songStore`, `collectionStore`,
-`pomodoroStore`, `tabStore`) — never query the client directly from a component or action.
+`pomodoroStore`, `tabStore`, `transcriptionStore`) — never query the client directly from a component or action.
 
 The `prisma/` directory and `src/infrastructure/db/` are legacy stubs — ignore TS errors from them.
 
@@ -196,7 +200,36 @@ A grid editor for guitar tablature with YouTube play-along. `/tabs` lists saved 
   keyboard focus into it and the page stops receiving cue keys. Do not remove it.
 - `src/app/tabs/[id]/loading.tsx` exists for the same stale-prefetch reason as songs.
 
-## Test Files (524 tests, all must pass)
+## Fretboard Notes (`/fretboard`)
+
+Every note on the neck, frets 0–22, filterable by pitch class, plus an electric piano and a
+transcription notebook for working out songs by ear.
+
+- `src/domain/music/fretboard.ts` — `mapNotesToFretboard(tuning, selectedChromas, accidental)`
+  spells notes by chroma (`noteName`) so ♯/♭ is consistent across strings, unlike `noteAtFret`.
+  `openStringMidis` / `midiAtFret` / `positionsOfMidi` work in exact pitch (MIDI, octave included);
+  open strings are taken as the nearest pitch to standard E2 A2 D3 G3 B3 E4.
+- Reuses `Fretboard`; a dot with `tone` (chroma) takes its colour from `components/noteColors.ts`,
+  `ring` marks the pitch being played, and `onPositionClick` makes every cell clickable.
+- `src/domain/music/piano.ts` — key layout, `pitchName` (scientific, `C4` = 60), frequency.
+- `usePianoSynth` — 2-operator FM electric piano on Web Audio, single preset. The `AudioContext` is
+  created on the first key press (user gesture), same rule as the metronome.
+- Computer-keyboard play (`src/domain/music/piano-keymap.ts`, `usePianoKeyboard`): bindings map a
+  semitone offset from the piano's lowest key to a `KeyboardEvent.code` (physical key, so it still
+  works with the Thai layout) and follow octave shifts. Default is the tracker layout (Z…M, Q…I).
+  Edited with ⌨ Keys and kept in `localStorage` (`piano-keymap`) — per device, not in the DB.
+  Keys typed into an input or textarea never play notes.
+- Transcriptions (`src/domain/transcription/`) are an ordered list of entries — a note (MIDI plus the
+  fret position when clicked on the neck) or a phrase break. Record mode appends every note played
+  on the piano or neck. Stored as a JSON `TEXT` column on `transcriptions`, like tab measures.
+- **Detect key & scale** (`src/domain/music/melody-analysis.ts`) — `rankKeys` is Krumhansl–Schmuckler
+  over pitch-class counts (first note +0.5, last note +1.5, since melodies end on the tonic).
+  `rankScales` scores `SCALE_CATALOGUE` (chromatic excluded): coverage of played notes, then fewest
+  unplayed scale tones, then root = detected tonic / last note. Needs ≥ 3 notes; flagged
+  `ambiguous` under 4 distinct notes or when the top two keys are within 0.05.
+  "Show on fretboard" sets the note filter to the scale's pitch classes.
+
+## Test Files (580 tests, all must pass)
 
 ```
 src/__tests__/domain/
@@ -214,6 +247,11 @@ src/__tests__/domain/
 ├── pomodoro.test.ts        buildTimeline, totalDurationSec, validateProgram
 ├── tab.test.ts             cells, cursor movement, resize, renderTab
 ├── tab-playback.test.ts    parseRate, parseTimestamp, parsePlayAlong
+├── fretboard.test.ts       noteName, mapNotesToFretboard, openStringMidis, positionsOfMidi
+├── piano.test.ts           pitchName, pianoKeys, shiftOctave
+├── piano-keymap.test.ts    bindKey, parseKeymap, codeLabel
+├── melody-analysis.test.ts rankKeys, rankScales, analyzeMelody
+├── transcription.test.ts   formatTranscription, buildPlayback, appendBreak
 └── timeSignature.test.ts
 ```
 
