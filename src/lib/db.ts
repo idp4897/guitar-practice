@@ -59,6 +59,16 @@ async function initSchema(): Promise<void> {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS tabs (
+      id         TEXT PRIMARY KEY,
+      title      TEXT NOT NULL,
+      artist     TEXT,
+      tuning     TEXT NOT NULL DEFAULT 'standard',
+      measures   TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS collection_songs (
       collection_id TEXT NOT NULL,
       song_id       TEXT NOT NULL,
@@ -70,4 +80,6 @@ async function initSchema(): Promise<void> {
   `);
   await tryAlter('ALTER TABLE songs ADD COLUMN chord_grid TEXT');
   await tryAlter('ALTER TABLE songs ADD COLUMN chord_grid_content_hash TEXT');
+  await tryAlter('ALTER TABLE tabs ADD COLUMN youtube_url TEXT');
+  await tryAlter('ALTER TABLE tabs ADD COLUMN cue_points TEXT');
 }

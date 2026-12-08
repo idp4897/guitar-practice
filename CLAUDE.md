@@ -22,14 +22,16 @@ src/
 ├── application/                Server Actions ("use server")
 │   ├── songs/song.actions.ts
 │   ├── collections/collection.actions.ts
-│   └── pomodoro/pomodoro.actions.ts
+│   ├── pomodoro/pomodoro.actions.ts
+│   └── tabs/tab.actions.ts
 ├── components/                 Client Components ("use client")
 ├── domain/
 │   ├── music/                  Pure music logic — theory, tuning, chordpro, types
 │   ├── pomodoro/               Pure program/timeline logic
+│   ├── tab/                    Pure tablature grid, cursor, and text rendering
 │   └── songs/ + collections/   Pure filter functions
-├── hooks/                      useSongPlayer, useMetronome, useTapSync, usePomodoroRunner
-└── lib/                        song-store.ts, collection-store.ts, pomodoro-store.ts, youtube.ts
+├── hooks/                      useSongPlayer, useMetronome, useTapSync, usePomodoroRunner, useYouTubePlayer
+└── lib/                        song-store.ts, collection-store.ts, pomodoro-store.ts, tab-store.ts, youtube.ts
 ```
 
 ## Data Storage
@@ -37,7 +39,7 @@ src/
 **Turso / libSQL — no Prisma.** The client lives in `src/lib/db.ts` and is driven by
 `TURSO_DATABASE_URL` / `TURSO_AUTH_TOKEN` (see `.env.local`).
 
-Tables: `songs`, `collections`, `collection_songs`, `pomodoro_programs`.
+Tables: `songs`, `collections`, `collection_songs`, `pomodoro_programs`, `tabs`.
 
 Schema is created lazily by `ensureDb()` on first query — every store method awaits it.
 To add a column to an existing table, append a `tryAlter('ALTER TABLE … ADD COLUMN …')`
@@ -45,7 +47,7 @@ call at the end of `initSchema()`; it swallows the "column already exists" error
 safe to re-run. New tables go in the `executeMultiple` block as `CREATE TABLE IF NOT EXISTS`.
 
 Access data through the stores in `src/lib/` (`songStore`, `collectionStore`,
-`pomodoroStore`) — never query the client directly from a component or action.
+`pomodoroStore`, `tabStore`) — never query the client directly from a component or action.
 
 The `prisma/` directory and `src/infrastructure/db/` are legacy stubs — ignore TS errors from them.
 
@@ -171,7 +173,30 @@ BPM, time signature, training timer, and rest timer.
 - Sessions are stored as a JSON `TEXT` column on `pomodoro_programs`, like
   `songs.chord_map` — they are always read and written as one ordered list.
 
-## Test Files (384 tests, all must pass)
+## Tab Writing (`/tabs`)
+
+A grid editor for guitar tablature with YouTube play-along. `/tabs` lists saved tabs,
+`/tabs/new` and `/tabs/[id]/edit` render `TabEditor`, `/tabs/[id]` renders `TabPlayer`.
+
+- `src/domain/tab/tab.ts` — a tab is `TabMeasure[]`; each measure is
+  `slots[slot][string]` with **string index following `Tuning.strings` (0 = low E)**.
+  The UI and `renderTab()` draw the high string on top.
+- Cells hold a fret plus technique marks (`h p / \ b r ~ x ( )`), max 8 chars,
+  via `normalizeCell()`. First keystroke on a newly selected cell replaces it,
+  later ones append (`typeIntoCell`) so two-digit frets work.
+- `renderTab()` produces plain-text tab, widening each slot to its longest cell so
+  columns stay aligned; `MEASURES_PER_LINE` measures per system.
+- Measures and cue points are stored as JSON `TEXT` columns on `tabs`, like pomodoro sessions.
+- **Play-along** (`src/domain/tab/playback.ts`) uses the YouTube IFrame embed (no yt-dlp),
+  via `useYouTubePlayer`. Cue points map keys `1`–`9` to a start time; pressing the key on
+  the play page seeks there and plays. Speed is typed 0.50–1.00 (`parseRate`); YouTube may
+  round unsupported rates, so `TabPlayer` shows the actual rate when it differs.
+- Cue keys only work on the play page — in the editor, digits type frets.
+- A transparent overlay covers the iframe: a click inside a cross-origin iframe moves
+  keyboard focus into it and the page stops receiving cue keys. Do not remove it.
+- `src/app/tabs/[id]/loading.tsx` exists for the same stale-prefetch reason as songs.
+
+## Test Files (524 tests, all must pass)
 
 ```
 src/__tests__/domain/
@@ -187,6 +212,8 @@ src/__tests__/domain/
 ├── gridCopy.test.ts
 ├── gridSync.test.ts
 ├── pomodoro.test.ts        buildTimeline, totalDurationSec, validateProgram
+├── tab.test.ts             cells, cursor movement, resize, renderTab
+├── tab-playback.test.ts    parseRate, parseTimestamp, parsePlayAlong
 └── timeSignature.test.ts
 ```
 
